@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "parquet-engine"
-version = "0.1.2"
+version = "0.2.0"
 description = "JSON <-> Parquet encode/decode engine (Arrow + Parquet, in Rust)"
 readme = "README.md"
 requires-python = ">=3.10"

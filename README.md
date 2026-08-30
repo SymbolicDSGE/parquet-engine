@@ -43,6 +43,51 @@ decode(data: bytes) -> str
   encoding.
 - **`decode`** reads Parquet bytes back into newline-delimited JSON.
 
+## Numeric columns, without the JSON
+
+For blocks that are wholly numeric, the JSON round trip is the expensive part:
+formatting and reparsing every value costs far more than the Parquet write
+itself, and the intermediate text runs several times the size of the data. The
+binary gateway skips it.
+
+```python
+import numpy as np
+import parquet_engine as pe
+
+x = np.linspace(0.0, 1.0, 1_000_000)
+g = np.arange(1_000_000, dtype=np.int64)
+
+blob = pe.encode_columns({"x": ("f8", x.tobytes()), "g": ("i8", g.tobytes())})
+
+columns = pe.decode_columns(blob)
+dtype, raw = columns["x"]
+back = np.frombuffer(raw, dtype=dtype)      # bit-for-bit identical to `x`
+```
+
+```python
+encode_columns(columns: dict[str, tuple[str, bytes]],
+               encodings: dict[str, str] | None = None,
+               compression_level: int = 3) -> bytes
+decode_columns(data: bytes) -> dict[str, tuple[str, bytes]]
+```
+
+A column is a `(dtype, data)` pair: `dtype` is `"f8"` (float64) or `"i8"`
+(int64), and `data` is that column's raw native-endian bytes. Columns are
+written in iteration order and must share a length. `decode_columns` hands back
+pairs in the same shape, so its output feeds straight back into
+`encode_columns`.
+
+Both gateways write ordinary Parquet, so they interoperate: `decode_columns`
+reads anything `encode` wrote whose columns are all float64 or int64, and vice
+versa. They differ on non-finite floats. `encode` stores NaN and ±Inf as null
+(JSON has no spelling for them), so ±Inf comes back as NaN; `encode_columns`
+stores the values themselves and round-trips them bit for bit. Reading a
+JSON-written file through `decode_columns` maps those nulls back to NaN.
+
+`decode_columns` raises on a column that is neither float64 nor int64, and on
+an integer column containing nulls, since neither has a raw representation. Use
+`decode` for those.
+
 ### Column encoding
 
 By default the encoding is **inferred** per column:
